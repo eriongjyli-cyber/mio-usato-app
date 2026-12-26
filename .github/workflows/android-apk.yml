@@ -19,11 +19,11 @@ jobs:
           distribution: temurin
           java-version: '17'
 
-      - uses: gradle/actions/setup-gradle@v4
+            - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.9'
 
-            - name: Configura Android SDK
+      - name: Configura Android SDK
         uses: android-actions/setup-android@v4
 
       - name: Prepara progetto Android
