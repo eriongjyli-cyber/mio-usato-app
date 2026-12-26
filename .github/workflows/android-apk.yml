@@ -61,8 +61,8 @@ jobs:
                   applicationId 'it.miousato.app'
                   minSdk 23
                   targetSdk 34
-                  versionCode 1
-                  versionName '1.0'
+                  versionCode 2
+                  versionName '1.1'
               }
           }
           EOF
@@ -93,13 +93,19 @@ jobs:
           import android.app.Activity;
           import android.os.Bundle;
           import android.content.Intent;
+          import android.content.ClipData;
+          import android.content.pm.PackageManager;
           import android.net.Uri;
+          import android.os.Process;
+          import android.widget.Toast;
+          import java.util.LinkedHashSet;
           import android.webkit.*;
           import android.graphics.Color;
 
           public class MainActivity extends Activity {
               private WebView web;
               private ValueCallback<Uri[]> fileCallback;
+              private static final int PICK_PHOTOS = 100;
 
               @Override
               public void onCreate(Bundle state) {
@@ -112,6 +118,7 @@ jobs:
                   web.getSettings().setJavaScriptEnabled(true);
                   web.getSettings().setDomStorageEnabled(true);
                   web.getSettings().setAllowFileAccess(false);
+                  web.getSettings().setAllowContentAccess(true);
 
                   CookieManager.getInstance().setAcceptCookie(true);
 
@@ -148,32 +155,99 @@ jobs:
                               WebView view,
                               ValueCallback<Uri[]> callback,
                               FileChooserParams params) {
+                          if (view != web || !isMioUsatoPage(view.getUrl())) {
+                              callback.onReceiveValue(null);
+                              return true;
+                          }
                           if (fileCallback != null) {
                               fileCallback.onReceiveValue(null);
                           }
                           fileCallback = callback;
+
+                          boolean multiple = params.getMode()
+                                  == FileChooserParams.MODE_OPEN_MULTIPLE;
+                          // A system picker grants temporary read access only to selected files.
+                          Intent picker = photoPicker(Intent.ACTION_OPEN_DOCUMENT, multiple);
                           try {
-                              startActivityForResult(params.createIntent(), 100);
-                              return true;
-                          } catch (Exception e) {
-                              fileCallback = null;
-                              return false;
+                              startActivityForResult(picker, PICK_PHOTOS);
+                          } catch (Exception firstError) {
+                              try {
+                                  startActivityForResult(
+                                          photoPicker(Intent.ACTION_GET_CONTENT, multiple),
+                                          PICK_PHOTOS);
+                              } catch (Exception secondError) {
+                                  fileCallback = null;
+                                  callback.onReceiveValue(null);
+                                  Toast.makeText(MainActivity.this,
+                                          "Nessun selettore foto disponibile.",
+                                          Toast.LENGTH_LONG).show();
+                              }
                           }
+                          return true;
                       }
                   });
 
                   web.loadUrl("https://www.miousato.it/");
               }
 
+              private boolean isMioUsatoPage(String url) {
+                  if (url == null) return false;
+                  Uri uri = Uri.parse(url);
+                  String host = uri.getHost();
+                  return "https".equals(uri.getScheme()) &&
+                          ("www.miousato.it".equals(host) || "miousato.it".equals(host));
+              }
+
+              private Intent photoPicker(String action, boolean multiple) {
+                  Intent intent = new Intent(action);
+                  intent.addCategory(Intent.CATEGORY_OPENABLE);
+                  intent.setType("image/*");
+                  intent.putExtra(Intent.EXTRA_ALLOW_MULTIPLE, multiple);
+                  intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+                  return intent;
+              }
+
+              private void addSelectedPhoto(LinkedHashSet<Uri> photos, Uri uri) {
+                  // Only content Uris explicitly granted by the Android picker are accepted.
+                  if (uri == null || !"content".equals(uri.getScheme())) return;
+                  if (checkUriPermission(uri, Process.myPid(), Process.myUid(),
+                          Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                          != PackageManager.PERMISSION_GRANTED) return;
+                  try (android.os.ParcelFileDescriptor fd =
+                               getContentResolver().openFileDescriptor(uri, "r")) {
+                      if (fd != null) photos.add(uri);
+                  } catch (Exception ignored) {
+                      // An unreadable Uri cannot be sent to the WebView.
+                  }
+              }
+
               @Override
               protected void onActivityResult(int request, int result, Intent data) {
                   super.onActivityResult(request, result, data);
-                  if (request == 100 && fileCallback != null) {
-                      fileCallback.onReceiveValue(
-                          WebChromeClient.FileChooserParams.parseResult(result, data)
-                      );
-                      fileCallback = null;
+                  if (request != PICK_PHOTOS || fileCallback == null) return;
+
+                  ValueCallback<Uri[]> callback = fileCallback;
+                  fileCallback = null;
+                  if (result != RESULT_OK || data == null || !isMioUsatoPage(web.getUrl())) {
+                      callback.onReceiveValue(null);
+                      return;
                   }
+
+                  LinkedHashSet<Uri> photos = new LinkedHashSet<>();
+                  // Android providers may return a single Uri, ClipData, or both.
+                  addSelectedPhoto(photos, data.getData());
+                  ClipData clip = data.getClipData();
+                  if (clip != null) {
+                      for (int i = 0; i < clip.getItemCount(); i++) {
+                          addSelectedPhoto(photos, clip.getItemAt(i).getUri());
+                      }
+                  }
+
+                  if (photos.isEmpty()) {
+                      Toast.makeText(this, "Foto non accessibili. Riprova dalla Galleria.",
+                              Toast.LENGTH_LONG).show();
+                  }
+                  callback.onReceiveValue(photos.isEmpty() ? null : photos.toArray(new Uri[0]));
               }
 
               @Override
