@@ -23,6 +23,9 @@ jobs:
         with:
           gradle-version: '8.9'
 
+            - name: Configura Android SDK
+        uses: android-actions/setup-android@v4
+
       - name: Prepara progetto Android
         run: |
           mkdir -p android/src/main/java/it/miousato/app
