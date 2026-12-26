@@ -1,11 +1,11 @@
 
 {
-  "id": "/",
+  "id": "./",
   "name": "Mio Usato",
   "short_name": "Mio Usato",
-  "description": "Compra e vendi oggetti usati",
-  "start_url": "https://www.miousato.it/",
-  "scope": "https://www.miousato.it/",
+  "description": "Compra e vendi oggetti usati su Mio Usato",
+  "start_url": "./",
+  "scope": "./",
   "display": "standalone",
   "background_color": "#ffffff",
   "theme_color": "#168a50",
