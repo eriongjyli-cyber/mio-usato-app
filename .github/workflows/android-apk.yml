@@ -1,0 +1,199 @@
+
+name: Compila Mio Usato APK
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - '.github/workflows/android-apk.yml'
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+
+      - name: Prepara progetto Android
+        run: |
+          mkdir -p android/src/main/java/it/miousato/app
+          mkdir -p android/src/main/res/drawable
+          cp icon-512.png android/src/main/res/drawable/logo.png
+
+          cd android
+
+          cat > settings.gradle <<'EOF'
+          pluginManagement {
+              repositories {
+                  google()
+                  mavenCentral()
+                  gradlePluginPortal()
+              }
+          }
+          dependencyResolutionManagement {
+              repositories {
+                  google()
+                  mavenCentral()
+              }
+          }
+          rootProject.name = 'MioUsato'
+          EOF
+
+          cat > build.gradle <<'EOF'
+          plugins {
+              id 'com.android.application' version '8.7.3'
+          }
+          android {
+              namespace 'it.miousato.app'
+              compileSdk 35
+              defaultConfig {
+                  applicationId 'it.miousato.app'
+                  minSdk 23
+                  targetSdk 34
+                  versionCode 1
+                  versionName '1.0'
+              }
+          }
+          EOF
+
+          cat > src/main/AndroidManifest.xml <<'EOF'
+          <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+            <uses-permission android:name="android.permission.INTERNET"/>
+            <application
+                android:label="Mio Usato"
+                android:icon="@drawable/logo"
+                android:usesCleartextTraffic="false"
+                android:theme="@android:style/Theme.Material.Light.NoActionBar">
+              <activity
+                  android:name=".MainActivity"
+                  android:exported="true">
+                <intent-filter>
+                  <action android:name="android.intent.action.MAIN"/>
+                  <category android:name="android.intent.category.LAUNCHER"/>
+                </intent-filter>
+              </activity>
+            </application>
+          </manifest>
+          EOF
+
+          cat > src/main/java/it/miousato/app/MainActivity.java <<'EOF'
+          package it.miousato.app;
+
+          import android.app.Activity;
+          import android.os.Bundle;
+          import android.content.Intent;
+          import android.net.Uri;
+          import android.webkit.*;
+          import android.graphics.Color;
+
+          public class MainActivity extends Activity {
+              private WebView web;
+              private ValueCallback<Uri[]> fileCallback;
+
+              @Override
+              public void onCreate(Bundle state) {
+                  super.onCreate(state);
+
+                  getWindow().setStatusBarColor(Color.parseColor("#168a50"));
+                  web = new WebView(this);
+                  setContentView(web);
+
+                  web.getSettings().setJavaScriptEnabled(true);
+                  web.getSettings().setDomStorageEnabled(true);
+                  web.getSettings().setAllowFileAccess(false);
+
+                  CookieManager.getInstance().setAcceptCookie(true);
+
+                  web.setWebViewClient(new WebViewClient() {
+                      @Override
+                      public boolean shouldOverrideUrlLoading(
+                              WebView view, WebResourceRequest request) {
+                          if (!request.isForMainFrame()) return false;
+                          Uri uri = request.getUrl();
+                          String host = uri.getHost();
+                          String scheme = uri.getScheme();
+
+                          if ("https".equals(scheme) &&
+                              ("www.miousato.it".equals(host) ||
+                               "miousato.it".equals(host))) {
+                              return false;
+                          }
+
+                          if ("https".equals(scheme) ||
+                              "tel".equals(scheme) ||
+                              "mailto".equals(scheme) ||
+                              "whatsapp".equals(scheme)) {
+                              try {
+                                  startActivity(new Intent(Intent.ACTION_VIEW, uri));
+                              } catch (Exception ignored) {}
+                          }
+                          return true;
+                      }
+                  });
+
+                  web.setWebChromeClient(new WebChromeClient() {
+                      @Override
+                      public boolean onShowFileChooser(
+                              WebView view,
+                              ValueCallback<Uri[]> callback,
+                              FileChooserParams params) {
+                          if (fileCallback != null) {
+                              fileCallback.onReceiveValue(null);
+                          }
+                          fileCallback = callback;
+                          try {
+                              startActivityForResult(params.createIntent(), 100);
+                              return true;
+                          } catch (Exception e) {
+                              fileCallback = null;
+                              return false;
+                          }
+                      }
+                  });
+
+                  web.loadUrl("https://www.miousato.it/");
+              }
+
+              @Override
+              protected void onActivityResult(int request, int result, Intent data) {
+                  super.onActivityResult(request, result, data);
+                  if (request == 100 && fileCallback != null) {
+                      fileCallback.onReceiveValue(
+                          WebChromeClient.FileChooserParams.parseResult(result, data)
+                      );
+                      fileCallback = null;
+                  }
+              }
+
+              @Override
+              public void onBackPressed() {
+                  if (web.canGoBack()) {
+                      web.goBack();
+                  } else {
+                      super.onBackPressed();
+                  }
+              }
+          }
+          EOF
+
+      - name: Compila APK
+        run: |
+          sdkmanager "platforms;android-35" "build-tools;35.0.0"
+          cd android
+          gradle --no-daemon assembleDebug
+          cp build/outputs/apk/debug/*.apk ../Mio-Usato.apk
+
+      - name: Salva APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: Mio-Usato-APK
+          path: Mio-Usato.apk
