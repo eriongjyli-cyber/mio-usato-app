@@ -6,57 +6,159 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#168a50">
   <meta name="description" content="Compra e vendi su Mio Usato">
-  <title>Mio Usato</title>
+  <title>Mio Usato - App ufficiale</title>
   <link rel="manifest" href="manifest.webmanifest">
+  <link rel="apple-touch-icon" href="icon-192.png">
+  <link rel="icon" href="icon-192.png">
+
   <style>
+    * { box-sizing: border-box; }
+
     body {
       margin: 0;
       font-family: Arial, sans-serif;
-      background: #f5f7f5;
+      background: #f0f7f3;
       color: #222;
       text-align: center;
     }
+
     header {
-      background: #168a50;
+      background: linear-gradient(135deg, #168a50, #075b32);
       color: white;
-      padding: 35px 15px;
+      padding: 45px 20px;
     }
+
     .logo {
-      font-size: 55px;
+      width: 120px;
+      height: 120px;
+      border-radius: 26px;
+      box-shadow: 0 6px 20px #0003;
     }
-    h1 { margin: 10px 0; }
-    main { padding: 35px 20px; }
+
+    h1 { margin: 18px 0 5px; }
+
+    main {
+      max-width: 480px;
+      margin: 25px auto;
+      padding: 20px;
+    }
+
+    .card {
+      background: white;
+      padding: 25px;
+      border-radius: 20px;
+      box-shadow: 0 5px 25px #0001;
+    }
+
     .btn {
-      display: inline-block;
+      display: block;
+      width: 100%;
       background: #168a50;
       color: white;
-      text-decoration: none;
-      padding: 16px 30px;
-      border-radius: 10px;
+      padding: 17px;
+      border: 0;
+      border-radius: 12px;
+      font-size: 16px;
       font-weight: bold;
-      margin-top: 20px;
+      text-decoration: none;
+      margin-top: 15px;
+      cursor: pointer;
     }
+
+    .secondary {
+      background: #edf7f0;
+      color: #168a50;
+    }
+
+    #instructions {
+      text-align: left;
+      background: #f0f7f3;
+      padding: 16px;
+      border-radius: 12px;
+      margin-top: 15px;
+      line-height: 1.6;
+    }
+
+    footer {
+      color: #666;
+      padding: 25px;
+      font-size: 13px;
+    }
+
+    [hidden] { display: none !important; }
   </style>
 </head>
+
 <body>
-  <header>
-    <div class="logo">♛</div>
-    <h1>Mio Usato</h1>
-    <p>Le occasioni sono qui!</p>
-  </header>
-  <main>
+
+<header>
+  <img class="logo" src="icon-192.png" alt="Mio Usato">
+  <h1>Mio Usato</h1>
+  <p>Le occasioni sono qui!</p>
+</header>
+
+<main>
+  <div class="card">
     <h2>Benvenuto su Mio Usato</h2>
-    <p>Compra e vendi oggetti usati in modo semplice.</p>
-    <a class="btn" href="https://www.miousato.it/">
-      ENTRA NEL NEGOZIO
+    <p>Compra, vendi e risparmia direttamente dal tuo telefono.</p>
+
+    <button class="btn" id="installBtn">
+      📲 INSTALLA L'APP GRATIS
+    </button>
+
+    <div id="instructions" hidden></div>
+
+    <a class="btn secondary" href="https://www.miousato.it/">
+      🛍️ ENTRA NEL NEGOZIO
     </a>
-  </main>
-  <script>
-    if ("serviceWorker" in navigator) {
-      window.addEventListener("load", function() {
-        navigator.serviceWorker.register("sw.js");
-      });
+  </div>
+</main>
+
+<footer>
+  © Mio Usato - App ufficiale
+</footer>
+
+<script>
+  let installPrompt = null;
+  const btn = document.getElementById("installBtn");
+  const instructions = document.getElementById("instructions");
+
+  const installed =
+    window.matchMedia("(display-mode: standalone)").matches ||
+    navigator.standalone === true;
+
+  if (installed) {
+    btn.hidden = true;
+  }
+
+  window.addEventListener("beforeinstallprompt", function(e) {
+    e.preventDefault();
+    installPrompt = e;
+  });
+
+  btn.addEventListener("click", async function() {
+    if (installPrompt) {
+      await installPrompt.prompt();
+      installPrompt = null;
+    } else {
+      instructions.hidden = false;
+      instructions.innerHTML =
+        "<b>Android:</b> apri con Chrome, premi i tre puntini e scegli Installa app o Aggiungi alla schermata Home." +
+        "<br><br><b>iPhone:</b> apri con Safari, premi Condividi e scegli Aggiungi alla schermata Home.";
     }
-  </script>
+  });
+
+  window.addEventListener("appinstalled", function() {
+    btn.hidden = true;
+    instructions.hidden = true;
+  });
+
+  if ("serviceWorker" in navigator) {
+    window.addEventListener("load", function() {
+      navigator.serviceWorker.register("sw.js");
+    });
+  }
+</script>
+
 </body>
 </html>
