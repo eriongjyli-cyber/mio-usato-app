@@ -61,10 +61,17 @@ jobs:
                   applicationId 'it.miousato.app'
                   minSdk 23
                   targetSdk 34
-                  versionCode 2
-                  versionName '1.1'
+                  versionCode 3
+                  versionName '1.2'
               }
           }
+          dependencies {
+              implementation 'androidx.webkit:webkit:1.12.1'
+          }
+          EOF
+
+          cat > gradle.properties <<'EOF'
+          android.useAndroidX=true
           EOF
 
           cat > src/main/AndroidManifest.xml <<'EOF'
@@ -101,6 +108,11 @@ jobs:
           import java.util.LinkedHashSet;
           import android.webkit.*;
           import android.graphics.Color;
+          import androidx.webkit.WebViewCompat;
+          import androidx.webkit.WebViewFeature;
+          import java.util.Arrays;
+          import java.util.HashSet;
+          import org.json.JSONObject;
 
           public class MainActivity extends Activity {
               private WebView web;
@@ -121,8 +133,14 @@ jobs:
                   web.getSettings().setAllowContentAccess(true);
 
                   CookieManager.getInstance().setAcceptCookie(true);
+                  configureNativeShare();
 
                   web.setWebViewClient(new WebViewClient() {
+                      @Override
+                      public void onPageFinished(WebView view, String url) {
+                          super.onPageFinished(view, url);
+                          if (view == web && isMioUsatoPage(url)) installShareHandler();
+                      }
                       @Override
                       public boolean shouldOverrideUrlLoading(
                               WebView view, WebResourceRequest request) {
@@ -188,6 +206,52 @@ jobs:
                   });
 
                   web.loadUrl("https://www.miousato.it/");
+              }
+
+              private void configureNativeShare() {
+                  if (!WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER)) {
+                      return;
+                  }
+                  WebViewCompat.addWebMessageListener(web, "MioUsatoAndroidShare",
+                          new HashSet<>(Arrays.asList("https://www.miousato.it", "https://miousato.it")),
+                          (view, message, sourceOrigin, isMainFrame, replyProxy) -> {
+                              if (view != web || !isMainFrame
+                                      || !isMioUsatoPage(sourceOrigin.toString())
+                                      || !isMioUsatoPage(web.getUrl())) return;
+                              try {
+                                  String data = message.getData();
+                                  if (data == null || data.length() > 4096) return;
+                                  JSONObject payload = new JSONObject(data);
+                                  Uri uri = Uri.parse(payload.optString("url", ""));
+                                  if (!isMioUsatoPage(uri.toString())
+                                          || uri.getUserInfo() != null
+                                          || (uri.getPort() != -1 && uri.getPort() != 443)) return;
+                                  String path = uri.getPath();
+                                  if (path == null || path.equals("/p/accedi-registrati.html")
+                                          || path.equals("/p/il-mio-profilo.html")) return;
+                                  // Share only the public link. Preserve only a valid listing identifier.
+                                  Uri.Builder link = uri.buildUpon().clearQuery().fragment(null);
+                                  String listing = uri.getQueryParameter("annuncio");
+                                  if (listing != null && listing.matches("[a-zA-Z0-9_-]{1,100}")) {
+                                      link.appendQueryParameter("annuncio", listing);
+                                  }
+                                  String title = payload.optString("title", "Mio Usato")
+                                          .replaceAll("[\\r\\n]", " ").trim();
+                                  if (title.length() > 200) title = title.substring(0, 200);
+                                  Intent send = new Intent(Intent.ACTION_SEND);
+                                  send.setType("text/plain");
+                                  send.putExtra(Intent.EXTRA_SUBJECT, title);
+                                  send.putExtra(Intent.EXTRA_TEXT, title + "\\n" + link.build());
+                                  startActivity(Intent.createChooser(send, "Condividi annuncio"));
+                              } catch (Exception ignored) {
+                                  Toast.makeText(MainActivity.this, "Impossibile aprire la condivisione.",
+                                          Toast.LENGTH_SHORT).show();
+                              }
+                          });
+              }
+
+              private void installShareHandler() {
+                  web.evaluateJavascript("(function(){\nif(window.__muNativeShareHandler || !window.MioUsatoAndroidShare || typeof window.MioUsatoAndroidShare.postMessage!=='function')return;\nwindow.__muNativeShareHandler=true;\ndocument.addEventListener('click',function(ev){\n  if(!ev.isTrusted || !ev.target || !ev.target.closest)return;\n  var button=ev.target.closest('button[data-share-url],summary[data-share-url],a[data-share-url],button[onclick*=\"navigator.share\"],button[onclick*=\"muCondividi\"]');\n  if(!button)return;\n  var url=button.getAttribute('data-share-url')||'';\n  var title=button.getAttribute('data-share-title')||'';\n  if(!url){\n    var post=button.closest('.post');\n    var a=post&&post.querySelector('.post-title a[href]');\n    url=a?a.href:location.href;\n    title=title||(a?a.textContent:document.title);\n  }\n  try{\n    var link=new URL(url,location.href);\n    if(!/^https?:$/.test(link.protocol)||!(/^(www\\.)?miousato\\.it$/i.test(link.hostname)))return;\n    link.protocol='https:';\n    var msg=JSON.stringify({url:link.href,title:(title||document.title||'Mio Usato').slice(0,200)});\n    window.MioUsatoAndroidShare.postMessage(msg);\n    ev.preventDefault();ev.stopImmediatePropagation();\n  }catch(e){}\n},true);\n})();", null);
               }
 
               private boolean isMioUsatoPage(String url) {
